@@ -17,6 +17,9 @@ on every VM boot (including reboots started inside Windows and boots after a for
 - Fresh host boot (`0x80000000`) or already reset (`0x80030000`): does nothing.
 - Set `ALWAYS_RESET` to 1 in `AmdIgpuResetDxe.c` to reset on every boot instead.
 
+If the host logs `IO_PAGE_FAULT` for the iGPU after a VM stop/start, see the separate host module in
+[igpu-iommu-autoflush](igpu-iommu-autoflush/README.md).
+
 ## Host setup
 
 Kernel command line used on the tested system:
@@ -186,3 +189,4 @@ sha256: `32c704bbc3ebd8b7b37c7f7b27a0d80daedfa73cd58e86dd8f33d88bd7100d97`
 ## License
 
 See `LICENSE` (MIT). Source files carry an `SPDX-License-Identifier: MIT` header.
+Exception: the kernel module in `igpu-iommu-autoflush/` is GPL-2.0, because it uses GPL-only kernel symbols.
