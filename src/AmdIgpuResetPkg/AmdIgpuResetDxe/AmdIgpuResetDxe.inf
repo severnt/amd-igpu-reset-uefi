@@ -9,7 +9,7 @@
   BASE_NAME                      = AmdIgpuResetDxe
   FILE_GUID                      = 8084661f-161e-4d9b-b808-0364b462a58a
   MODULE_TYPE                    = UEFI_DRIVER
-  VERSION_STRING                 = 0.2
+  VERSION_STRING                 = 0.3
   ENTRY_POINT                    = AmdIgpuResetEntry
 
 [Sources]
@@ -23,6 +23,7 @@
   IoLib
   PrintLib
   UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
   UefiDriverEntryPoint
 
 [Protocols]

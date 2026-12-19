@@ -2,7 +2,8 @@
 
 UEFI reset for AMD iGPU VFIO passthrough: reset the Granite Ridge iGPU (1002:13C0) from the VM's UEFI.
 
-**Status: experimental.** Tested on an AMD Ryzen 9 9950X3D iGPU. Not tested on other hardware.
+**Status: experimental.** Tested on the iGPUs of an AMD Ryzen 9 9950X3D (versions 0.2,
+0.2-lar1 and 0.3, the current one) and a Ryzen 7 9800X3D (0.2-lar1). Not tested on other hardware.
 
 AI disclosure: see [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
 
@@ -11,10 +12,16 @@ on every VM boot (including reboots started inside Windows and boots after a for
 
 ## What it does
 
-- Reads the PSP mailbox. If it shows a ring left by a previous driver (`0x8001xxxx` or
-  `0x8002xxxx`), it runs the sequence validated from the host:
+- Reads the PSP mailbox. Fresh host boot (`0x80000000`): does nothing.
+- `0x800B0000` with all MMHUB address spaces off: does nothing. The Windows driver was stopped
+  cleanly (iGPU disabled in Device Manager) and no reset is needed.
+- Any other value, including `0x800B0000` with MMHUB still on and `0x80030000`
+  (left by an earlier reset), runs the sequence validated from the host:
   GetSmuVersion -> DisallowGfxOff -> PSP destroy rings -> MODE2 reset.
-- Fresh host boot (`0x80000000`) or already reset (`0x80030000`): does nothing.
+- Then verifies the result: the memory size must be readable, and `CP_STAT` and `RLC_CNTL` must be 0.
+- **Fails closed:** if the registers do not answer, a reset step is not acknowledged or the
+  verification fails, it powers the VM off before the GOP driver or Windows can touch the iGPU.
+  See [If the VM powers off at boot](#if-the-vm-powers-off-at-boot).
 - Set `ALWAYS_RESET` to 1 in `AmdIgpuResetDxe.c` to reset on every boot instead.
 
 ## Host setup
@@ -145,9 +152,18 @@ to `<domain>`, then:
 Expected lines:
 
 - every boot: a list of `PciIo BAR n` lines, one marked `<- registers`
-- fresh host boot: `AmdIgpuReset: no PSP ring left behind, no reset needed`
-- after a Windows session: `PSP destroy rings: done`, `MODE2 reset acknowledged`, and an
-  `after:` line with `CP_STAT 0x00000000 RLC_CNTL 0x00000000`
+- fresh host boot: `AmdIgpuReset: PSP mailbox untouched since POST, no reset needed`
+- after disabling the iGPU in Windows, then a VM shutdown: `driver was stopped cleanly`
+- after a Windows session: `not fresh from POST; resetting`, `PSP destroy rings: done`,
+  `MODE2 reset acknowledged`, an `after:` line with `CP_STAT 0x00000000 RLC_CNTL 0x00000000`,
+  and `reset verified`
+- on failure: `AmdIgpuReset: FAIL CLOSED: <reason>; powering the VM off`
+
+### If the VM powers off at boot
+
+The driver probably failed closed. The reason is only written to the debug console, so enable it
+as above and look for `FAIL CLOSED`. If it happens on every start, the iGPU is likely stuck;
+reboot the host to get it back to a fresh state.
 
 ## Test order
 
@@ -167,13 +183,13 @@ Expected lines:
     src/build.sh /path/to/edk2 [AMDGopDriver_9950x3d.rom]
 
 The ROM is written to the repo root. Needs edk2 with the submodules listed in `build.sh`, plus gcc, make, nasm, uuid-dev, python3.
-The prebuilt `AmdIgpuReset.rom` came from edk2 master 34b75da (2026-10-02), GCC 13, RELEASE.
-sha256: `32c704bbc3ebd8b7b37c7f7b27a0d80daedfa73cd58e86dd8f33d88bd7100d97`
+The prebuilt `AmdIgpuReset.rom` (version 0.3) came from edk2 master 34b75da (2026-10-02), GCC 16.2.1, NASM 3.02, RELEASE.
+sha256: `0ac56821ea100a643108464a5148c371bed942b7494c0aa269734055577bd5ee`
 
 ## What has been verified
 
-- Builds with edk2 master and GCC 13 (`-Werror`).
-- Real hardware: tested on a 9950X3D (see Status).
+- Builds with edk2 master and GCC 16 (`-Werror`).
+- Real hardware: tested on a 9950X3D (0.2, 0.2-lar1, 0.3) and a 9800X3D (0.2-lar1), see Status.
 
 ## Caveats
 
@@ -182,6 +198,12 @@ sha256: `32c704bbc3ebd8b7b37c7f7b27a0d80daedfa73cd58e86dd8f33d88bd7100d97`
 - Bad register access on this iGPU can hang the host. Keep SSH access while testing.
 - Upstream OVMF trusts option ROMs (`PcdOptionRomImageVerificationPolicy|0x00` in
   `OvmfPkgX64.dsc`). Other OVMF builds might not.
+
+## Credits
+
+- [@eike-hass](https://github.com/eike-hass): the 0.2-lar1 fix (reset on any mailbox value that is
+  not fresh from POST, post-reset verification, fail closed) and testing on the
+  Ryzen 7 9800X3D.
 
 ## License
 
